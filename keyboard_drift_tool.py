@@ -1,4 +1,4 @@
-"""Forza Keyboard Pedals - play Forza Horizon on a keyboard with real pedal tricks.
+"""Keyboard Drift Tool - drift Forza Horizon on a keyboard like you have a wheel.
 
 Turns the keyboard into a virtual Xbox 360 pad (ViGEmBus + vgamepad) for gas, brake,
 clutch, handbrake and gear shifts only. Steering stays on the keyboard, so the game keeps
@@ -15,11 +15,13 @@ Smart features (read the game's Data Out telemetry, 127.0.0.1:5300):
 Without telemetry it still works as plain pedals + auto-clutch shifts.
 Telemetry packets are forwarded to 127.0.0.1:5301 for tools/telemetry_viewer.py.
 
+Keys are ignored while another window is in front (no stray inputs while you alt-tab).
+
 Keys (change them in the constants below):
   UP gas | DOWN or Left Shift brake | E / Q shift up / down | Left Alt clutch
   Space handbrake | F12 pause | Ctrl+C exit
 
-Run: python forza_keyboard_pedals.py
+Run: python keyboard_drift_tool.py
 """
 import ctypes
 import json
@@ -99,11 +101,39 @@ LIMITER_FRACTION = 0.90       # real rev limiter ~90% of the max rpm the game re
 ANTISTALL_COOLDOWN_MS = 150   # after a drop, give the engine this long before catching it again
 
 POLL_SECONDS = 0.004
+ONLY_WHEN_GAME_FOCUSED = True   # ignore keys while another window is in front
 TEL_PORT, FORWARD_PORT = 5300, 5301
 CAR_GEARS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "car_gears.json")
 
 user32 = ctypes.windll.user32
 lock = threading.Lock()
+
+
+kernel32 = ctypes.windll.kernel32
+GAME_EXES = {"forzahorizon6.exe", "forzahorizon5.exe", "forzahorizon4.exe"}
+_focus_cache = [0.0, False]
+
+
+def game_focused():
+    """True only while a Forza Horizon window is in front. Pad input reaches the game even
+    when it is minimized, so without this, typing in other apps pressed buttons in Forza."""
+    now = time.monotonic()
+    if now - _focus_cache[0] < 0.1:
+        return _focus_cache[1]
+    ok = False
+    hwnd = user32.GetForegroundWindow()
+    if hwnd:
+        pid = ctypes.c_ulong()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        h = kernel32.OpenProcess(0x1000, False, pid.value)   # PROCESS_QUERY_LIMITED_INFORMATION
+        if h:
+            buf = ctypes.create_unicode_buffer(520)
+            size = ctypes.c_ulong(520)
+            if kernel32.QueryFullProcessImageNameW(h, 0, buf, ctypes.byref(size)):
+                ok = os.path.basename(buf.value).lower() in GAME_EXES
+            kernel32.CloseHandle(h)
+    _focus_cache[0], _focus_cache[1] = now, ok
+    return ok
 
 
 def held(vk):
@@ -519,14 +549,28 @@ def main():
     global TEL
     tel = TEL = Telemetry()
     pad = Pad(tel)
-    log("Forza Keyboard Pedals ON (smart downshift + anti-stall). F12 pause, Ctrl+C exit.")
+    log("Keyboard Drift Tool ON (smart downshift + anti-stall). F12 pause, Ctrl+C exit.")
     log("waiting for telemetry on 127.0.0.1:5300 ...")
     paused = False
     prev = {VK_F12: False, SHIFT_UP_KEY: False, SHIFT_DOWN_KEY: False,
             HANDBRAKE_KEY: False, CLUTCH_KEY: False}
     last_ratio_log = 0
+    focused = True
     while True:
         now = {k: held(k) for k in prev}
+        f = (not ONLY_WHEN_GAME_FOCUSED) or game_focused()
+        if f != focused:
+            focused = f
+            if not focused:
+                pad.release_all()
+                log("game not in focus: pedals released, keys ignored")
+            else:
+                log("game in focus: pedals active")
+                pad.set_held_buttons(now[HANDBRAKE_KEY], now[CLUTCH_KEY])
+        if not focused:
+            prev = now
+            time.sleep(POLL_SECONDS)
+            continue
         if now[VK_F12] and not prev[VK_F12]:
             paused = not paused
             if paused:

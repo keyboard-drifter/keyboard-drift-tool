@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Forza Keyboard Pedals" width="100%">
+  <b>🇬🇧 English</b> · <a href="README.ru.md">🇷🇺 Русский</a>
+</p>
+
+<p align="center">
+  <img src="assets/banner.svg" alt="Keyboard Drift Tool" width="100%">
 </p>
 
 <p align="center">
@@ -19,8 +23,7 @@
   <a href="#-quick-start">Quick start</a> ·
   <a href="#-features">Features</a> ·
   <a href="#-how-it-works">How it works</a> ·
-  <a href="#-faq">FAQ</a> ·
-  <a href="#-по-русски">По-русски</a>
+  <a href="#-faq">FAQ</a>
 </p>
 
 ---
@@ -38,10 +41,10 @@ It is **not your keyboard** — every key registers fine. It is how the game tre
 
 ## ✅ The fix
 
-Forza Keyboard Pedals turns your keyboard into a **virtual Xbox controller — but only for the pedals, clutch, handbrake and shifts.**
+Keyboard Drift Tool turns your keyboard into a **virtual Xbox controller — but only for the pedals, clutch, handbrake and shifts.**
 Steering stays on your keyboard, exactly as the game handles it today.
 
-| | Keyboard (stock) | **Keyboard + Forza Keyboard Pedals** | Gamepad / wheel |
+| | Keyboard (stock) | **Keyboard + Keyboard Drift Tool** | Gamepad / wheel |
 |---|:---:|:---:|:---:|
 | Gas + brake together | ❌ | ✅ | ✅ |
 | Burnout from a standstill | ❌ | ✅ | ✅ |
@@ -63,6 +66,7 @@ Steering stays on your keyboard, exactly as the game handles it today.
 - 🔥 **Burnout mode** — stand still, hold gas + brake. The tool does the "gas first, brake a split second later" trick for you. Shifting mid-burnout keeps it spinning.
 - 🔧 **Clean handbrake** — clutch goes in 10 ms before the handbrake, so the throttle comes back instantly.
 - 🧪 **Tools included** — live telemetry viewer and a keyboard ghosting tester.
+- 🎯 **Only while the game is in front** — alt-tab out and every key is ignored, so typing elsewhere never presses buttons in Forza.
 - 🪶 One Python file, all keys and timings are plain constants at the top.
 
 ## 🚀 Quick start
@@ -70,8 +74,8 @@ Steering stays on your keyboard, exactly as the game handles it today.
 **1. Install** (Windows 10/11, Python 3.10+):
 
 ```bash
-git clone https://github.com/keyboard-drifter/forza-keyboard-pedals.git
-cd forza-keyboard-pedals
+git clone https://github.com/keyboard-drifter/keyboard-drift-tool.git
+cd keyboard-drift-tool
 pip install -r requirements.txt
 ```
 
@@ -87,7 +91,7 @@ pip install -r requirements.txt
 | Controls → controller layout | Defaults (LB clutch, B shift up, X shift down, A handbrake) |
 | Windows → Accessibility → Keyboard → Sticky keys | Turn **off** the keyboard shortcut (5× Shift pops a dialog mid-drift) |
 
-**3. Play:** run `start.bat` (or `python forza_keyboard_pedals.py`) **before** the game and keep the window open.
+**3. Play:** run `start.bat` (or `python keyboard_drift_tool.py`) **before** the game and keep the window open.
 
 | Key | Action |
 |:---:|---|
@@ -105,7 +109,7 @@ pip install -r requirements.txt
 
 ```mermaid
 flowchart LR
-    K[⌨️ Keyboard<br/>↑ ↓ E Q Alt Space] --> P[Forza Keyboard Pedals]
+    K[⌨️ Keyboard<br/>↑ ↓ E Q Alt Space] --> P[Keyboard Drift Tool]
     T[📡 Forza Data Out<br/>rpm · gear · speed · wheel speed · car id] --> P
     P -->|RT / LT / LB / A / B / X| V[🎮 Virtual Xbox pad<br/>ViGEmBus]
     V --> G[🏎️ Forza Horizon]
@@ -142,7 +146,7 @@ Yes — gas + brake, auto-clutch shifts, handbrake and clutch work. The smart fe
 <details>
 <summary><b>Can I change the keys?</b></summary>
 
-Yes — all keys, thresholds and timings are constants at the top of `forza_keyboard_pedals.py` (Windows virtual-key codes).
+Yes — all keys, thresholds and timings are constants at the top of `keyboard_drift_tool.py` (Windows virtual-key codes).
 </details>
 
 <details>
@@ -176,20 +180,3 @@ Not affiliated with Microsoft, Xbox Game Studios, Turn 10 or Playground Games. F
 
 [MIT](LICENSE)
 
----
-
-## 🇷🇺 По-русски
-
-**Езди в Forza Horizon на клавиатуре как на руле.** Газ и тормоз одновременно, бёрнаут, клатч-кик и перегазовка — без руля и геймпада.
-
-**Проблема.** С клавиатуры игра обнуляет газ, как только нажат тормоз. Нельзя подтормаживать в парном дрифте, не получается бёрнаут, после разворота или ручника газ «мёртвый» целую секунду.
-
-**Решение.** Утилита превращает клавиатуру в виртуальный геймпад Xbox — только для педалей, сцепления, ручника и передач. Руль остаётся клавиатурным, с родным сглаживанием игры.
-
-**Что умеет:** газ + тормоз вместе (второй тормоз на левом Shift), автосцепление на E/Q, умная перегазовка с памятью передач для каждой машины, защита от «мёртвого газа», подброс сцеплением, режим бёрнаута, чистый ручник.
-
-**Установка:** Python 3.10+, `pip install -r requirements.txt` (поставит драйвер ViGEmBus). В игре: коробка «Ручная со сцеплением», Data Out `127.0.0.1:5300`, в раскладке клавиатуры убрать газ, тормоз, передачи, ручник и сцепление со стрелок, E, Q, Пробела и левого Alt (руль ← → оставить). В Windows отключить сочетание клавиш «Залипание клавиш».
-
-**Запуск:** `start.bat` до игры, окно не закрывать. Если игра пишет «Геймпад отключён» — нажми Пробел.
-
-Использование — на свой риск: Forza официально не одобряет сторонние программы.

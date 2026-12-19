@@ -1,5 +1,5 @@
 @echo off
-title Forza Keyboard Pedals
+title Keyboard Drift Tool
 cd /d "%~dp0"
-python forza_keyboard_pedals.py
+python keyboard_drift_tool.py
 pause
