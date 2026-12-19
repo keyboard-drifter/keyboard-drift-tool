@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 360" width="1200" height="360" role="img" aria-label="Forza Keyboard Pedals - gas and brake at the same time on a keyboard">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1117"/>
+      <stop offset="1" stop-color="#1b1f3a"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ff3d6e"/>
+      <stop offset="1" stop-color="#ffb347"/>
+    </linearGradient>
+    <linearGradient id="bar" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#2ea043"/>
+      <stop offset="1" stop-color="#7ee787"/>
+    </linearGradient>
+    <linearGradient id="barb" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0" stop-color="#da3633"/>
+      <stop offset="1" stop-color="#ff7b72"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="360" rx="24" fill="url(#bg)"/>
+  <g fill="none" stroke="#ffffff" stroke-opacity="0.04" stroke-width="2">
+    <path d="M-50 300 C 300 120, 600 380, 1250 80"/>
+    <path d="M-50 330 C 320 150, 620 410, 1250 110"/>
+  </g>
+  <text x="70" y="120" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="58" font-weight="800" fill="#ffffff">Forza Keyboard Pedals</text>
+  <rect x="70" y="142" width="300" height="6" rx="3" fill="url(#accent)"/>
+  <text x="70" y="200" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="28" fill="#c9d1d9">Gas + brake at the same time — on a keyboard.</text>
+  <text x="70" y="240" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="22" fill="#8b949e">Left-foot braking · burnouts · clutch kicks · rev-matched downshifts</text>
+  <g font-family="Segoe UI, Inter, Arial, sans-serif" font-size="18" font-weight="700">
+    <rect x="70" y="276" width="150" height="40" rx="20" fill="#21262d" stroke="#30363d"/>
+    <text x="145" y="302" text-anchor="middle" fill="#7ee787">Forza Horizon</text>
+    <rect x="234" y="276" width="130" height="40" rx="20" fill="#21262d" stroke="#30363d"/>
+    <text x="299" y="302" text-anchor="middle" fill="#79c0ff">Windows</text>
+    <rect x="378" y="276" width="130" height="40" rx="20" fill="#21262d" stroke="#30363d"/>
+    <text x="443" y="302" text-anchor="middle" fill="#ffa657">No wheel</text>
+  </g>
+  <!-- keys -->
+  <g font-family="Segoe UI, Inter, Arial, sans-serif" font-weight="800" text-anchor="middle">
+    <rect x="905" y="70" width="92" height="92" rx="16" fill="#161b22" stroke="#7ee787" stroke-width="3"/>
+    <text x="951" y="130" font-size="44" fill="#7ee787">↑</text>
+    <rect x="905" y="178" width="92" height="92" rx="16" fill="#161b22" stroke="#ff7b72" stroke-width="3"/>
+    <text x="951" y="238" font-size="44" fill="#ff7b72">↓</text>
+    <rect x="797" y="178" width="92" height="92" rx="16" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+    <text x="843" y="238" font-size="44" fill="#8b949e">←</text>
+    <rect x="1013" y="178" width="92" height="92" rx="16" fill="#161b22" stroke="#30363d" stroke-width="2"/>
+    <text x="1059" y="238" font-size="44" fill="#8b949e">→</text>
+  </g>
+  <!-- pedal bars -->
+  <g font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14" fill="#8b949e" text-anchor="middle">
+    <rect x="1130" y="70" width="22" height="200" rx="6" fill="#21262d"/>
+    <rect x="1130" y="70" width="22" height="200" rx="6" fill="url(#bar)"/>
+    <text x="1141" y="292">GAS</text>
+    <rect x="1162" y="70" width="22" height="200" rx="6" fill="#21262d"/>
+    <rect x="1162" y="70" width="22" height="200" rx="6" fill="url(#barb)"/>
+    <text x="1173" y="312">BRK</text>
+  </g>
+</svg>

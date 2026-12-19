@@ -1,0 +1,5 @@
+__pycache__/
+*.pyc
+car_gears.json
+car_gears.json.tmp
+*.log
