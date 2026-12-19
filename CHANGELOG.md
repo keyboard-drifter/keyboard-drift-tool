@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.2 — 2026-12-19
+- **No more micro-stutter.** Forza drops a frame every time it flips between keyboard and pad input, so every key press while a trigger was held caused a hitch. While driving, the driving keys are now hidden from the game (low-level keyboard hook) and steering goes to the pad's left stick. Measured in a drift session: 208 → 33 hitches per minute, key presses no longer cause them.
+- Steering feels like keyboard steering: the stick goes straight to full lock / centre and the game smooths it itself. The game's stick deadzone is compensated.
+- **F11** switches back to the game's own keyboard steering. Alt+Tab still works.
+
 ## 1.0.1 — 2026-12-20
 - Renamed to **Keyboard Drift Tool** (`keyboard_drift_tool.py`)
 - Keys are ignored while another window is in front — no stray inputs in Forza while you alt-tab

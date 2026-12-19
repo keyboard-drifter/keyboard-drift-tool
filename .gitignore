@@ -3,3 +3,4 @@ __pycache__/
 car_gears.json
 car_gears.json.tmp
 *.log
+steer_logs/

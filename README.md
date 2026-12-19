@@ -41,8 +41,8 @@ It is **not your keyboard** — every key registers fine. It is how the game tre
 
 ## ✅ The fix
 
-Keyboard Drift Tool turns your keyboard into a **virtual Xbox controller — but only for the pedals, clutch, handbrake and shifts.**
-Steering stays on your keyboard, exactly as the game handles it today.
+Keyboard Drift Tool turns your keyboard into a **virtual Xbox controller** for the pedals, clutch, handbrake, shifts and steering.
+Steering feels exactly like the game's own keyboard steering: the tool sends full lock / centre and the game smooths it the same way.
 
 | | Keyboard (stock) | **Keyboard + Keyboard Drift Tool** | Gamepad / wheel |
 |---|:---:|:---:|:---:|
@@ -53,6 +53,7 @@ Steering stays on your keyboard, exactly as the game handles it today.
 | Consistent, fast shifts on *Manual with Clutch* | ⚠️ | ✅ auto-clutch | depends on you |
 | Rev-matched downshifts | ❌ | ✅ automatic | depends on you |
 | Keeps the game's keyboard steering feel | ✅ | ✅ | — |
+| No micro-stutter when keyboard and pad mix | — | ✅ | — |
 
 > Built and tuned by a keyboard tandem drifter, lap after lap, from real telemetry logs.
 
@@ -66,6 +67,7 @@ Steering stays on your keyboard, exactly as the game handles it today.
 - 🔥 **Burnout mode** — stand still, hold gas + brake. The tool does the "gas first, brake a split second later" trick for you. Shifting mid-burnout keeps it spinning.
 - 🔧 **Clean handbrake** — clutch goes in 10 ms before the handbrake, so the throttle comes back instantly.
 - 🧪 **Tools included** — live telemetry viewer and a keyboard ghosting tester.
+- 🧊 **No micro-stutter** — Forza drops a frame every time it flips between keyboard and pad input (measured with PresentMon: 208 → 33 hitches per minute in a drift session). While you drive, the tool hides the driving keys from the game, so it only ever sees the pad. Menus and other windows get your keyboard as usual, Alt+Tab works. **F11** brings back the game's own keyboard steering.
 - 🎯 **Only while the game is in front** — alt-tab out and every key is ignored, so typing elsewhere never presses buttons in Forza.
 - 🪶 One Python file, all keys and timings are plain constants at the top.
 
@@ -87,8 +89,8 @@ pip install -r requirements.txt
 |---|---|
 | Difficulty → Transmission | **Manual with Clutch** |
 | Settings → HUD and Gameplay → Data Out | **On**, IP `127.0.0.1`, port `5300` |
-| Controls → keyboard layout | Move Accelerate, Brake, Shift Up/Down, Handbrake, Clutch **off** ↑ ↓ E Q Space Left Alt (e.g. to F5–F10). Keep Left Shift free. **Leave steering on ← →.** |
-| Controls → controller layout | Defaults (LB clutch, B shift up, X shift down, A handbrake) |
+| Controls → keyboard layout | Move Accelerate, Brake, Shift Up/Down, Handbrake, Clutch **off** ↑ ↓ E Q Space Left Alt (e.g. to F5–F10). Keep Left Shift free. **Leave steering on ← →** (used by the F11 fallback). |
+| Controls → controller layout | Defaults (left stick steering, LB clutch, B shift up, X shift down, A handbrake) |
 | Windows → Accessibility → Keyboard → Sticky keys | Turn **off** the keyboard shortcut (5× Shift pops a dialog mid-drift) |
 
 **3. Play:** run `start.bat` (or `python keyboard_drift_tool.py`) **before** the game and keep the window open.
@@ -97,10 +99,11 @@ pip install -r requirements.txt
 |:---:|---|
 | ↑ | Gas |
 | ↓ / Left Shift | Brake |
-| ← → | Steering (game's own keyboard input, untouched) |
+| ← → | Steering (sent to the pad's left stick while driving) |
 | E / Q | Shift up / down (auto-clutch) |
 | Left Alt | Clutch (clutch kicks) |
 | Space | Handbrake |
+| F11 | Old keyboard steering / pad steering |
 | F12 | Pause / resume |
 
 > 💡 If the game shows *"Controller disconnected"* after you restart the tool, just press **Space**.
@@ -109,13 +112,13 @@ pip install -r requirements.txt
 
 ```mermaid
 flowchart LR
-    K[⌨️ Keyboard<br/>↑ ↓ E Q Alt Space] --> P[Keyboard Drift Tool]
+    K[⌨️ Keyboard<br/>↑ ↓ ← → E Q Alt Space] --> P[Keyboard Drift Tool]
     T[📡 Forza Data Out<br/>rpm · gear · speed · wheel speed · car id] --> P
-    P -->|RT / LT / LB / A / B / X| V[🎮 Virtual Xbox pad<br/>ViGEmBus]
+    P -->|RT / LT / LB / A / B / X / left stick| V[🎮 Virtual Xbox pad<br/>ViGEmBus]
     V --> G[🏎️ Forza Horizon]
-    K2[⌨️ ← → steering] --> G
 ```
 
+- While you drive, a low-level keyboard hook hides the driving keys from the game (it would hitch on every keyboard ↔ pad switch); the tool reads them from the hook.
 - Keys are polled at ~250 Hz and mapped to triggers and buttons of a virtual X360 pad via [vgamepad](https://github.com/yannbouteiller/vgamepad).
 - Forza's UDP telemetry tells the tool what the engine is doing. Learned gear ratio × driven-wheel speed = target rpm for a downshift. Idle rpm, the real rev limiter and speed decide when to hold and when to drop the clutch.
 - Telemetry is forwarded to port `5301`, so you can watch it live with `tools/telemetry_viewer.py 5301`.

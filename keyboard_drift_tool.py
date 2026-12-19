@@ -1,8 +1,8 @@
 """Keyboard Drift Tool - drift Forza Horizon on a keyboard like you have a wheel.
 
 Turns the keyboard into a virtual Xbox 360 pad (ViGEmBus + vgamepad) for gas, brake,
-clutch, handbrake and gear shifts only. Steering stays on the keyboard, so the game keeps
-its own keyboard steering smoothing.
+clutch, handbrake, gear shifts and steering. Steering goes to the pad's stick as an instant
+full-lock / centre, and the game smooths it exactly like keyboard steering.
 
 Why: on keyboard Forza zeroes the throttle whenever the brake is held. From a pad the
 triggers are independent, so gas + brake work together (left-foot braking, burnouts).
@@ -17,9 +17,14 @@ Telemetry packets are forwarded to 127.0.0.1:5301 for tools/telemetry_viewer.py.
 
 Keys are ignored while another window is in front (no stray inputs while you alt-tab).
 
+No micro-stutter: Forza hitches for a frame every time it flips between keyboard and pad
+input. While you drive, a low-level keyboard hook hides the driving keys from the game, so it
+only ever sees the pad (menus and other windows get the keyboard as usual). F11 switches back
+to the game's own keyboard steering.
+
 Keys (change them in the constants below):
   UP gas | DOWN or Left Shift brake | E / Q shift up / down | Left Alt clutch
-  Space handbrake | F12 pause | Ctrl+C exit
+  Space handbrake | LEFT / RIGHT steering | F11 old keyboard steering | F12 pause | Ctrl+C exit
 
 Run: python keyboard_drift_tool.py
 """
@@ -103,7 +108,39 @@ ANTISTALL_COOLDOWN_MS = 150   # after a drop, give the engine this long before c
 POLL_SECONDS = 0.004
 ONLY_WHEN_GAME_FOCUSED = True   # ignore keys while another window is in front
 TEL_PORT, FORWARD_PORT = 5300, 5301
+# Steering recorder: writes what the game does with the keyboard steering (telemetry Steer,
+# offset 320) next to the arrow-key states, so the pad steering can copy its smoothing.
+STEER_LOG = False             # True = write steer_logs/*.csv (steering / key debugging)
+VK_LEFT, VK_RIGHT = 0x25, 0x27
+INPUT_LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steer_logs",
+                              time.strftime("input_%Y-%m-%d_%H-%M-%S.csv"))   # every key change + steering mode
+STEER_LOG_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "steer_logs",
+                              time.strftime("steer_%Y-%m-%d_%H-%M-%S.csv"))
 CAR_GEARS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "car_gears.json")
+
+# --- pad steering + key hiding (fixes the micro-stutter) ---
+# FH6 hitches (one doubled frame) on every switch of the "active device": any key press while
+# a pad trigger/button is held flips it to keyboard and back (measured with PresentMon).
+# So while driving, the driving keys are hidden from the game by a low-level
+# keyboard hook and steering goes to the pad's left stick with keyboard-like smoothing.
+PAD_STEERING = True           # F11 toggles it while driving (compare old/new steering)
+STEER_ATTACK_S = 0.15         # steering centre -> full lock takes this long while an arrow is held
+STEER_RELEASE_S = 0.15        # full lock -> centre; same speed = steady sweep like keyboard steering
+# The game bends the stick before it steers: nothing below ~34% of travel (deadzone), then a
+# curve (measured from telemetry Steer, offset 320, with the game's default controller settings).
+# Without undoing it, a left-right sweep stalled in the middle and then snapped (spins).
+# (stick, steering it gives) - the program sends the stick that gives the steering it wants.
+STICK_CURVE = [(0.0, 0.0), (0.34, 0.0), (0.4, 0.055), (0.5, 0.142), (0.6, 0.276),
+               (0.7, 0.484), (0.8, 0.677), (0.9, 0.874), (1.0, 1.0)]
+STEER_SPEED_STEP = 1.25       # PageUp = faster steering, PageDown = slower (x1.25 per press)
+VK_TOGGLE_STEER, VK_STEER_FASTER, VK_STEER_SLOWER, VK_TAB = 0x7A, 0x21, 0x22, 0x09
+VK_STEER_RAW = 0x24           # Home: instant <-> smooth (program's own ramp below)
+# INSTANT (default): the stick jumps to full lock / centre like a key press and the game smooths
+# it itself, exactly like keyboard steering. Tested: feels the same as the keyboard. The
+# program's extra ramp on top was double smoothing (car kept turning after release, overshoot).
+STEER_RAW = True
+HIDDEN_KEYS = {0x25, 0x27, VK_UP, VK_DOWN, 0xA0, VK_E, VK_Q, 0x20, 0xA4}   # arrows, LShift, E, Q, Space, LAlt
+HOTKEYS = {VK_TOGGLE_STEER, VK_STEER_FASTER, VK_STEER_SLOWER, VK_STEER_RAW}          # always hidden while in game
 
 user32 = ctypes.windll.user32
 lock = threading.Lock()
@@ -136,7 +173,99 @@ def game_focused():
     return ok
 
 
+import ctypes.wintypes as wt
+
+LRESULT = ctypes.c_ssize_t
+HOOKPROC = ctypes.WINFUNCTYPE(LRESULT, ctypes.c_int, wt.WPARAM, wt.LPARAM)
+user32.CallNextHookEx.argtypes = [wt.HANDLE, ctypes.c_int, wt.WPARAM, wt.LPARAM]
+user32.CallNextHookEx.restype = LRESULT
+user32.SetWindowsHookExW.argtypes = [ctypes.c_int, HOOKPROC, wt.HINSTANCE, wt.DWORD]
+user32.SetWindowsHookExW.restype = wt.HANDLE
+INJECT_TAG = 0x4B445431        # our own injected keys carry this and pass the hook
+
+
+class KBDLLHOOKSTRUCT(ctypes.Structure):
+    _fields_ = [("vkCode", wt.DWORD), ("scanCode", wt.DWORD), ("flags", wt.DWORD),
+                ("time", wt.DWORD), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", ctypes.c_ushort), ("wScan", ctypes.c_ushort), ("dwFlags", ctypes.c_ulong),
+                ("time", ctypes.c_ulong), ("dwExtraInfo", ctypes.c_size_t)]
+
+
+class _INPUTU(ctypes.Union):
+    _fields_ = [("ki", KEYBDINPUT), ("pad", ctypes.c_byte * 32)]
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = [("type", ctypes.c_ulong), ("u", _INPUTU)]
+
+
+def send_key(vk, up):
+    """Inject a key the hook lets through (tagged)."""
+    ext = 1 if vk in (0x25, 0x26, 0x27, 0x28) else 0
+    scan = user32.MapVirtualKeyW(vk, 0)
+    inp = INPUT(type=1, u=_INPUTU(ki=KEYBDINPUT(vk, scan, ext | (2 if up else 0), 0, INJECT_TAG)))
+    user32.SendInput(1, ctypes.byref(inp), ctypes.sizeof(INPUT))
+
+
+class KeyHook:
+    """Low-level keyboard hook. Sees every key (so it knows their state even when hidden) and
+    swallows HIDDEN_KEYS while `hide` is on, HOTKEYS while `in_game` is on."""
+
+    def __init__(self):
+        self.down = {}            # vk -> held (physical, as the hook saw it)
+        self.hide = False
+        self.in_game = False
+        self.alive = False
+        self.alt_passed = False   # Alt was handed to Windows for Alt+Tab
+        self._proc = HOOKPROC(self._cb)
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _cb(self, n, wparam, lparam):
+        if n == 0:
+            k = ctypes.cast(lparam, ctypes.POINTER(KBDLLHOOKSTRUCT)).contents
+            if k.dwExtraInfo != INJECT_TAG:
+                vk, up = k.vkCode, bool(k.flags & 0x80)
+                self.down[vk] = not up
+                if vk == VK_TAB and not up and self.hide and self.down.get(0xA4):
+                    # Alt+Tab while Alt is hidden: give Windows its Alt so Alt+Tab still works
+                    send_key(0xA4, False)
+                    self.alt_passed = True
+                elif vk == 0xA4 and up and self.alt_passed:
+                    self.alt_passed = False
+                    return user32.CallNextHookEx(None, n, wparam, lparam)
+                elif (self.hide and vk in HIDDEN_KEYS) or (self.in_game and vk in HOTKEYS):
+                    return 1
+        return user32.CallNextHookEx(None, n, wparam, lparam)
+
+    def _run(self):
+        if not user32.SetWindowsHookExW(13, self._proc, None, 0):   # WH_KEYBOARD_LL
+            log("keyboard hook FAILED - pad steering off")
+            return
+        self.alive = True
+        msg = wt.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            pass
+
+    def set_hide(self, on):
+        if on == self.hide:
+            return
+        if on:
+            # keys the game already saw pressed would stay stuck in it: release them there first
+            for vk in HIDDEN_KEYS:
+                if self.down.get(vk):
+                    send_key(vk, True)
+        self.hide = on
+
+
+HOOK = None
+
+
 def held(vk):
+    if HOOK is not None and HOOK.alive and (vk in HIDDEN_KEYS or vk in HOTKEYS):
+        return bool(HOOK.down.get(vk))
     return bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
 
@@ -213,6 +342,11 @@ class Telemetry:
         sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         sock.bind(("127.0.0.1", TEL_PORT))
         fwd = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        slog, sbuf, sflush = None, [], 0.0
+        if STEER_LOG:
+            os.makedirs(os.path.dirname(STEER_LOG_FILE), exist_ok=True)
+            slog = open(STEER_LOG_FILE, "w", encoding="utf-8")
+            slog.write("t,steer,left,right,speed_kmh,gear,gas,brake,hb,yaw,stick\n")
         while True:
             data, _ = sock.recvfrom(2048)
             try:
@@ -233,6 +367,13 @@ class Telemetry:
             self.max_rpm, self.idle, self.rpm = max_rpm, idle, rpm
             self.wheel, self.gear, self.clutch = wheel, gear, clutch
             self.t = time.monotonic()
+            if slog is not None and len(data) >= 323:
+                sbuf.append(f"{self.t:.4f},{struct.unpack_from('<b', data, 320)[0]},{int(held(VK_LEFT))},"
+                            f"{int(held(VK_RIGHT))},{self.speed_kmh:.1f},{gear},{data[315]},{data[316]},{hb},"
+                            f"{struct.unpack_from('<f', data, 48)[0]:.4f},{STICK[0]:.3f}\n")
+                if self.t - sflush > 2:
+                    slog.write("".join(sbuf)); slog.flush()
+                    sbuf.clear(); sflush = self.t
             if not self.ok_shown:
                 self.ok_shown = True
                 log(f"telemetry OK (idle {idle:.0f}, max {max_rpm:.0f}, drive {drive})")
@@ -275,6 +416,7 @@ class Pad:
         self.kick_floor = 0.0
         self.peak_rpm = self.peak_t = 0.0
         self.limiter = 0.0
+        self.stick_sent = 0
 
     # --- low level ---
     def _apply_gas(self):
@@ -531,10 +673,22 @@ class Pad:
         else:
             self.launch_start = None
 
+    def set_stick(self, v):
+        """Left stick X, v in -1..1 (pad steering)."""
+        val = max(-32767, min(32767, int(round(v * 32767))))
+        STICK[0] = v      # logged as sent (after the curve correction)
+        with lock:
+            if val != self.stick_sent:
+                self.stick_sent = val
+                self.pad.left_joystick(x_value=val, y_value=0)
+                self.pad.update()
+
     def release_all(self):
         with lock:
             self.pad.reset()
             self.pad.update()
+            self.stick_sent = 0
+            STICK[0] = 0.0
             self.gas = self.brake = self.want_gas = 0
             self.gas_mode = None
             self.hb_held = self.cl_held = self.auto_clutch = self.antistall = False
@@ -543,17 +697,58 @@ class Pad:
 
 
 TEL = None
+STICK = [0.0]
+
+
+def stick_for(steer):
+    """Stick position that makes the game steer by `steer` (-1..1): undoes deadzone + curve."""
+    a = abs(steer)
+    if a < 1e-4:
+        return 0.0
+    for (s0, g0), (s1, g1) in zip(STICK_CURVE, STICK_CURVE[1:]):
+        if g1 > g0 and a <= g1:
+            return math.copysign(s0 + (s1 - s0) * (a - g0) / (g1 - g0), steer)
+    return math.copysign(1.0, steer)
+
+
+def steer_step(s, target, dt, attack_s, release_s):
+    """Move the stick toward target like keyboard steering: centre at the release rate,
+    away from centre at the attack rate (a reversal first returns to centre)."""
+    if target == 0 or s * target < 0:
+        d = dt / release_s
+        if abs(s) <= d:
+            return 0.0 if target == 0 else math.copysign(min(1.0, (d - abs(s)) * release_s / attack_s), target)
+        return s - math.copysign(d, s)
+    return max(-1.0, min(1.0, s + target * dt / attack_s))
 
 
 def main():
-    global TEL
+    global TEL, HOOK
     tel = TEL = Telemetry()
     pad = Pad(tel)
-    log("Keyboard Drift Tool ON (smart downshift + anti-stall). F12 pause, Ctrl+C exit.")
+    HOOK = KeyHook()
+    steer_on = PAD_STEERING
+    speed = 1.0
+    raw = STEER_RAW
+    stick = 0.0
+    last_tick = time.monotonic()
+    last_watch = 0.0
+    ilog = None
+    if STEER_LOG:
+        os.makedirs(os.path.dirname(INPUT_LOG_FILE), exist_ok=True)
+        ilog = open(INPUT_LOG_FILE, "w", encoding="utf-8")
+        ilog.write("t,vk,down,mode\n")
+    ikeys = sorted(HIDDEN_KEYS)
+    iprev = {vk: False for vk in ikeys}
+    imode = None
+    iflush = 0.0
+    log("Keyboard Drift Tool ON (smart clutch + pad steering). F11 old steering, F12 pause, Ctrl+C exit.")
+    log(f"pad steering {'ON' if steer_on else 'OFF'}: F11 = old/new steering, PageUp/PageDown = faster/slower, Home = instant/smooth")
     log("waiting for telemetry on 127.0.0.1:5300 ...")
     paused = False
     prev = {VK_F12: False, SHIFT_UP_KEY: False, SHIFT_DOWN_KEY: False,
-            HANDBRAKE_KEY: False, CLUTCH_KEY: False}
+            HANDBRAKE_KEY: False, CLUTCH_KEY: False,
+            VK_TOGGLE_STEER: False, VK_STEER_FASTER: False, VK_STEER_SLOWER: False, VK_STEER_RAW: False}
     last_ratio_log = 0
     focused = True
     while True:
@@ -567,14 +762,66 @@ def main():
             else:
                 log("game in focus: pedals active")
                 pad.set_held_buttons(now[HANDBRAKE_KEY], now[CLUTCH_KEY])
+        HOOK.in_game = focused
         if not focused:
+            HOOK.set_hide(False)
+            stick = 0.0
             prev = now
+            last_tick = time.monotonic()
             time.sleep(POLL_SECONDS)
             continue
+        # --- pad steering ---
+        if now[VK_TOGGLE_STEER] and not prev[VK_TOGGLE_STEER]:
+            steer_on = not steer_on
+            log("steering: PAD (keys hidden from the game)" if steer_on else "steering: KEYBOARD (old way)")
+        if now[VK_STEER_FASTER] and not prev[VK_STEER_FASTER]:
+            speed *= STEER_SPEED_STEP
+            log(f"pad steering faster: full lock in {STEER_ATTACK_S / speed * 1000:.0f} ms, back in {STEER_RELEASE_S / speed * 1000:.0f} ms")
+        if now[VK_STEER_SLOWER] and not prev[VK_STEER_SLOWER]:
+            speed /= STEER_SPEED_STEP
+            log(f"pad steering slower: full lock in {STEER_ATTACK_S / speed * 1000:.0f} ms, back in {STEER_RELEASE_S / speed * 1000:.0f} ms")
+        if now[VK_STEER_RAW] and not prev[VK_STEER_RAW]:
+            raw = not raw
+            log("pad steering: INSTANT (no smoothing from the program, only the game's)" if raw
+                else f"pad steering: SMOOTH ({STEER_ATTACK_S / speed * 1000:.0f} ms to full lock)")
+        hide = steer_on and HOOK.alive and not paused and tel.fresh()
+        if hide and not HOOK.hide:
+            # switching to pad steering mid-corner: start where the held arrow already has the
+            # wheel, not from the centre (that recentring nearly spun the car)
+            stick = float(int(held(VK_RIGHT)) - int(held(VK_LEFT)))
+        HOOK.set_hide(hide)
+        t_now = time.monotonic()
+        dt, last_tick = min(t_now - last_tick, 0.05), t_now
+        if hide:
+            target = int(held(VK_RIGHT)) - int(held(VK_LEFT))
+            stick = float(target) if raw else steer_step(stick, target, dt, STEER_ATTACK_S / speed, STEER_RELEASE_S / speed)
+            if t_now - last_watch > 0.5:
+                last_watch = t_now
+                # hidden keys never reach Windows' key state; if one shows up, the hook is gone
+                if any(user32.GetAsyncKeyState(vk) & 0x8000 for vk in HIDDEN_KEYS if vk != 0xA4):
+                    HOOK.alive = False
+                    log("keyboard hook stopped working - back to keyboard steering")
+        else:
+            stick = 0.0
+        pad.set_stick(stick_for(stick))
+        if ilog is not None:
+            mode = "pad" if hide else ("kb" if steer_on is False and not paused else "menu")
+            if mode != imode:
+                imode = mode
+                ilog.write(f"{t_now:.4f},mode,0,{mode}\n")
+            for vk in ikeys:
+                d = held(vk)
+                if d != iprev[vk]:
+                    iprev[vk] = d
+                    ilog.write(f"{t_now:.4f},{vk},{int(d)},{mode}\n")
+            if t_now - iflush > 2:
+                iflush = t_now
+                ilog.flush()
         if now[VK_F12] and not prev[VK_F12]:
             paused = not paused
             if paused:
                 pad.release_all()
+                HOOK.set_hide(False)
             log("PAUSED" if paused else "RESUMED")
         if not paused:
             pad.set_pedals(255 if held(GAS_KEY) else 0,
